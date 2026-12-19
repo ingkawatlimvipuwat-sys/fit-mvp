@@ -3,6 +3,13 @@
 @tailwind utilities;
 
 /* iPhones zoom the whole page in when a field under 16px gets focus. */
+@media (prefers-reduced-motion: reduce) {
+  .animate-tryon-scan,
+  .animate-tryon-bob {
+    animation: none;
+  }
+}
+
 @media (max-width: 639px) {
   input:not([type='checkbox']):not([type='radio']):not([type='file']),
   select,

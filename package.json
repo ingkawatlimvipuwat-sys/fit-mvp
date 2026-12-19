@@ -12,7 +12,7 @@
     "setup:local": "node scripts/local-db.mjs start",
     "db:start": "node scripts/local-db.mjs start",
     "db:stop": "npx supabase stop",
-    "db:reset": "npx supabase db reset && node scripts/local-db.mjs env",
+    "db:reset": "npx supabase db reset && node scripts/local-db.mjs env && node scripts/local-db.mjs seed-storage",
     "db:status": "npx supabase status"
   },
   "dependencies": {
