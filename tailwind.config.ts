@@ -33,6 +33,20 @@ const config: Config = {
           "unknown-fg": "#4A5261",
         },
       },
+      keyframes: {
+        "tryon-scan": {
+          "0%": { transform: "translateY(-120%)" },
+          "100%": { transform: "translateY(240%)" },
+        },
+        "tryon-bob": {
+          "0%, 100%": { transform: "translateY(0)" },
+          "50%": { transform: "translateY(-6px)" },
+        },
+      },
+      animation: {
+        "tryon-scan": "tryon-scan 2.4s ease-in-out infinite",
+        "tryon-bob": "tryon-bob 1.6s ease-in-out infinite",
+      },
     },
   },
   plugins: [],

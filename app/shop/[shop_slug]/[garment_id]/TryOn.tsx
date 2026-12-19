@@ -4,7 +4,17 @@ import { t } from '@/lib/i18n/strings';
 import { useLanguage } from '@/lib/hooks/useLanguage';
 
 const POLL_MS = 2000;
-const POLL_LIMIT = 45;
+// A cold RunPod worker can take several minutes before the image is ready.
+const POLL_LIMIT = 300;
+const WAIT_MS = 2800;
+const WAIT_KEYS = [
+  'tryOnWaitTrying',
+  'tryOnWaitFabric',
+  'tryOnWaitColour',
+  'tryOnWaitPose',
+  'tryOnWaitAlmost',
+  'tryOnWaitFinish',
+] as const;
 
 export default function TryOn({ garmentId }: { garmentId: string }) {
   const [lang] = useLanguage();
@@ -12,10 +22,12 @@ export default function TryOn({ garmentId }: { garmentId: string }) {
   const cameraRef = useRef<HTMLInputElement>(null);
   const resultRef = useRef<HTMLDivElement>(null);
   const runId = useRef(0);
+  const warmJobId = useRef<string | null>(null);
   const [file, setFile] = useState<File | null>(null);
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
   const [resultUrl, setResultUrl] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
+  const [waitIndex, setWaitIndex] = useState(0);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
@@ -38,6 +50,27 @@ export default function TryOn({ garmentId }: { garmentId: string }) {
   useEffect(() => {
     if (resultUrl) resultRef.current?.scrollIntoView?.({ behavior: 'smooth', block: 'nearest' });
   }, [resultUrl]);
+
+  useEffect(() => {
+    if (!loading) {
+      setWaitIndex(0);
+      return;
+    }
+    const timer = window.setInterval(() => {
+      setWaitIndex(index => (index + 1) % WAIT_KEYS.length);
+    }, WAIT_MS);
+    return () => window.clearInterval(timer);
+  }, [loading]);
+
+  function warmWorker() {
+    // Starts a real RunPod try-on job while the shopper picks a photo. Errors stay silent.
+    void fetch('/api/try-on/warm', { method: 'POST' })
+      .then(async res => {
+        const body = await res.json().catch(() => null);
+        if (typeof body?.jobId === 'string') warmJobId.current = body.jobId;
+      })
+      .catch(() => {});
+  }
 
   function onFile(next: File | undefined) {
     if (!next || (!next.type.startsWith('image/') && next.type !== '')) {
@@ -68,6 +101,7 @@ export default function TryOn({ garmentId }: { garmentId: string }) {
       const form = new FormData();
       form.set('garment_id', garmentId);
       form.set('photo', file);
+      if (warmJobId.current) form.set('warm_job_id', warmJobId.current);
       const started = await fetch('/api/try-on', { method: 'POST', body: form });
       const startBody = await started.json().catch(() => null);
       if (run !== runId.current) return;
@@ -122,6 +156,7 @@ export default function TryOn({ garmentId }: { garmentId: string }) {
     });
     if (galleryRef.current) galleryRef.current.value = '';
     if (cameraRef.current) cameraRef.current.value = '';
+    warmJobId.current = null;
   }
 
   return (
@@ -152,37 +187,47 @@ export default function TryOn({ garmentId }: { garmentId: string }) {
       {!resultUrl && (
         <>
           {previewUrl ? (
-            <div className="relative overflow-hidden rounded bg-gray-100">
-              {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img
-                src={previewUrl}
-                alt={t.tryOnYourPhoto[lang]}
-                className={`mx-auto max-h-80 w-full object-contain ${loading ? 'opacity-60' : ''}`}
-              />
-              {!loading && (
+            loading ? (
+              <div className="relative flex min-h-80 items-center justify-center overflow-hidden rounded bg-gray-100">
+                <div className="pointer-events-none absolute inset-0" aria-hidden="true">
+                  <div className="absolute inset-0 bg-accent/10" />
+                  <div className="absolute inset-x-0 top-0 h-1/3 animate-tryon-scan bg-gradient-to-b from-transparent via-white/70 to-transparent motion-reduce:animate-none" />
+                  <div className="absolute inset-0 flex items-center justify-center">
+                    <HangerIcon />
+                  </div>
+                </div>
+              </div>
+            ) : (
+              <div className="relative overflow-hidden rounded bg-gray-100">
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img
+                  src={previewUrl}
+                  alt={t.tryOnYourPhoto[lang]}
+                  className="mx-auto max-h-80 w-full object-contain"
+                />
                 <button
                   type="button"
-                  onClick={() => galleryRef.current?.click()}
+                  onClick={() => { warmWorker(); galleryRef.current?.click(); }}
                   className="absolute bottom-3 right-3 rounded bg-white/90 px-3 py-1.5 text-xs font-medium text-gray-800 shadow-sm"
                 >
                   {t.tryOnChangePhoto[lang]}
                 </button>
-              )}
-            </div>
+              </div>
+            )
           ) : (
             <div className="flex flex-col items-center justify-center rounded border border-dashed border-gray-300 bg-gray-50 px-4 py-10 text-center">
               <PersonIcon />
               <div className="mt-4 grid w-full max-w-sm grid-cols-2 gap-2">
                 <button
                   type="button"
-                  onClick={() => cameraRef.current?.click()}
+                  onClick={() => { warmWorker(); cameraRef.current?.click(); }}
                   className="min-h-[44px] rounded-[10px] border border-control bg-surface px-3 py-2 text-sm text-ink"
                 >
                   {t.tryOnCamera[lang]}
                 </button>
                 <button
                   type="button"
-                  onClick={() => galleryRef.current?.click()}
+                  onClick={() => { warmWorker(); galleryRef.current?.click(); }}
                   className="min-h-[44px] rounded-[10px] border border-control bg-surface px-3 py-2 text-sm text-ink"
                 >
                   {t.tryOnUpload[lang]}
@@ -191,6 +236,11 @@ export default function TryOn({ garmentId }: { garmentId: string }) {
             </div>
           )}
 
+          {loading && (
+            <p role="status" aria-live="polite" aria-atomic="true" className="text-center text-sm font-medium text-ink">
+              {t[WAIT_KEYS[waitIndex]][lang]}
+            </p>
+          )}
           <button
             type="button"
             disabled={!file || loading}
@@ -241,6 +291,23 @@ function messageFor(code: string | undefined, lang: 'th' | 'en'): string {
   if (code === 'unavailable') return t.tryOnUnavailable[lang];
   if (code === 'too_large') return t.tryOnTooLarge[lang];
   return t.tryOnFailed[lang];
+}
+
+function HangerIcon() {
+  return (
+    <svg
+      viewBox="0 0 48 48"
+      className="h-14 w-14 animate-tryon-bob text-accent drop-shadow motion-reduce:animate-none"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.8"
+      aria-hidden="true"
+    >
+      <path d="M24 10a4 4 0 1 1 4 4" strokeLinecap="round" />
+      <path d="M24 14v4L8 30h32L24 18" strokeLinejoin="round" />
+      <path d="M10 34h28" strokeLinecap="round" />
+    </svg>
+  );
 }
 
 function PersonIcon() {

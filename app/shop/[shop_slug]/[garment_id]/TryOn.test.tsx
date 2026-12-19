@@ -51,11 +51,49 @@ describe('TryOn', () => {
     expect(screen.queryByText(t.tryOnUnavailable.th)).toBeNull();
   });
 
+  it('asks the server to warm the worker when the shopper chooses a photo', () => {
+    const fetchMock = vi.fn(async () => jsonResponse({ started: true, jobId: 'warm-123456' }));
+    vi.stubGlobal('fetch', fetchMock);
+    mount();
+    fireEvent.click(screen.getByRole('button', { name: t.tryOnUpload.th }));
+    expect(fetchMock).toHaveBeenCalledWith('/api/try-on/warm', { method: 'POST' });
+  });
+
+  it('sends the warm-up job id with the real try-on so the server can cancel it', async () => {
+    const fetchMock = vi.fn(async (url: string) => {
+      if (url === '/api/try-on/warm') return jsonResponse({ started: true, jobId: 'warm-123456' });
+      return jsonResponse({ imageUrl: 'https://cdn.openart.ai/out.png' });
+    });
+    vi.stubGlobal('fetch', fetchMock);
+    mount();
+    fireEvent.click(screen.getByRole('button', { name: t.tryOnUpload.th }));
+    await act(async () => {});
+    pickPhoto();
+    fireEvent.click(screen.getByRole('button', { name: t.tryOnSubmit.th }));
+    expect(await screen.findByAltText(t.tryOnPhotoAlt.th)).toBeTruthy();
+    const tryOnCall = fetchMock.mock.calls.find(call => call[0] === '/api/try-on');
+    const body = tryOnCall?.[1]?.body;
+    expect(body).toBeInstanceOf(FormData);
+    expect((body as FormData).get('warm_job_id')).toBe('warm-123456');
+  });
+
   it('enables generate after a photo is chosen', () => {
     mount();
     pickPhoto();
     expect(screen.getByAltText(t.tryOnYourPhoto.th)).toBeTruthy();
     expect(screen.getByRole('button', { name: t.tryOnSubmit.th })).toHaveProperty('disabled', false);
+  });
+
+  it('shows a loading status and rotates the waiting text', async () => {
+    vi.useFakeTimers();
+    vi.stubGlobal('fetch', vi.fn(() => new Promise(() => {})));
+    mount();
+    pickPhoto();
+    fireEvent.click(screen.getByRole('button', { name: t.tryOnSubmit.th }));
+    expect(screen.getByRole('status').textContent).toBe(t.tryOnWaitTrying.th);
+    expect(screen.queryByAltText(t.tryOnYourPhoto.th)).toBeNull();
+    await act(() => vi.advanceTimersByTimeAsync(2800));
+    expect(screen.getByRole('status').textContent).toBe(t.tryOnWaitFabric.th);
   });
 
   it('shows the generated image returned by the server', async () => {
